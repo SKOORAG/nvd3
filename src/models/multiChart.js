@@ -426,19 +426,19 @@ nv.models.multiChart = function() {
             }
             d3.transition(scatters2Wrap).call(scatters2);
 
+            var xAxisScale = ((availableWidth - rbcOffset*2)/availableWidth) || 1;
+
             xAxis
                 .scale(x)
                 ._ticks( nv.utils.calcTicksX(availableWidth/100, data) )
-                .tickSize(-availableHeight, 0);
-
-            var xAxisScale = ((availableWidth - rbcOffset*2)/availableWidth) || 1;
+                .tickSize((-availableHeight) / xAxisScale, 0);
 
             xAxis.fontSize((12 / xAxisScale) + "px");
 
             g.select('.nv-x.nv-axis')
                 .attr('transform',
                        'translate(' + rbcOffset + ', ' + (availableHeight + 3 / xAxisScale) + ') ' +
-                       'scale(' + xAxisScale + ', 1)'
+                       'scale(' + xAxisScale + ', ' + xAxisScale + ')'
                 )
 
             d3.transition(g.select('.nv-x.nv-axis'))
