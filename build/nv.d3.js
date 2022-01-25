@@ -9265,12 +9265,12 @@ nv.models.multiBar = function() {
             var barsEnter = bars.enter().append('rect')
                     .attr('class', function(d,i) { return getY(d,i) < 0 ? 'nv-bar negative' : 'nv-bar positive'})
                     .attr('x', function(d,i,j) {
-                        return stacked && !data[j].nonStackable ? 0 : calculateSerieX(d);
+                        return nv.utils.NaNtoZero(stacked && !data[j].nonStackable ? 0 : calculateSerieX(d));
                     })
-                    .attr('y', function(d,i,j) { return y0(stacked && !data[j].nonStackable ? d.y0 : 0) || 0 })
+                    .attr('y', function(d,i,j) { return nv.utils.NaNtoZero(y0(stacked && !data[j].nonStackable ? d.y0 : 0) || 0) })
                     .attr('height', 0)
-                    .attr('width', function(d,i,j) { return x.rangeBand() / (stacked && !data[j].nonStackable ? 1 : maxSeriesCount) })
-                    .attr('transform', function(d,i) { return 'translate(' + x(getX(d,i)) + ',0)'; })
+                    .attr('width', function(d,i,j) { return nv.utils.NaNtoZero(x.rangeBand() / (stacked && !data[j].nonStackable ? 1 : maxSeriesCount)) })
+                    .attr('transform', function(d,i) { return 'translate(' + nv.utils.NaNtoZero(x(getX(d,i))) + ',0)'; })
                 ;
             bars
                 .style('fill', function(d,i,j){ return d.color ? color(d, j, i) : undefined; })
@@ -9319,7 +9319,7 @@ nv.models.multiBar = function() {
                 });
             bars
                 .attr('class', function(d,i) { return getY(d,i) < 0 ? 'nv-bar negative' : 'nv-bar positive'})
-                .attr('transform', function(d,i) { return 'translate(' + x(getX(d,i)) + ',0)'; })
+                .attr('transform', function(d,i) { return 'translate(' + nv.utils.NaNtoZero(x(getX(d,i))) + ',0)'; })
 
             if (showValues) {
                 var texts = groups.selectAll("text")
@@ -9333,12 +9333,12 @@ nv.models.multiBar = function() {
                     .attr("fill","black")
                     .attr('x', function(d,i,j) {
                         var width = x.rangeBand() / (stacked && !data[j].nonStackable ? 1 : maxSeriesCount );
-                        return (stacked && !data[j].nonStackable ? 0 : calculateSerieX(d)) + width / 2.0;
+                        return nv.utils.NaNtoZero((stacked && !data[j].nonStackable ? 0 : calculateSerieX(d)) + width / 2.0);
                     })
                     .attr('y', function(d,i,j) {
                         return 0;
                     })
-                    .attr('transform', function(d,i) { return 'translate(' + x(getX(d,i)) + ',0)'; })
+                    .attr('transform', function(d,i) { return 'translate(' + nv.utils.NaNtoZero(x(getX(d,i))) + ',0)'; })
                 ;
 
                 var lastYs = {};
@@ -9351,7 +9351,7 @@ nv.models.multiBar = function() {
                     .watchTransition(renderWatch, 'multibar: bars texts')
                     .attr('x', function(d,i,j) {
                         var width = x.rangeBand() / (stacked && !data[j].nonStackable ? 1 : maxSeriesCount );
-                        return (stacked && !data[j].nonStackable ? 0 : calculateSerieX(d)) + width / 2.0;
+                        return nv.utils.NaNtoZero((stacked && !data[j].nonStackable ? 0 : calculateSerieX(d)) + width / 2.0);
                     })
                     .attr('y', function(d,i,j) {
                         var posY;
@@ -9370,15 +9370,17 @@ nv.models.multiBar = function() {
 
                               lastYs[d.x] = posY;
                             }
-                            return posY;
+                            return nv.utils.NaNtoZero(posY);
                         } else {
                            posY = y(0);
                         }
-                        return posY;
+
+                        return nv.utils.NaNtoZero(posY);
                     })
                     .attr('transform', function(d,i,j) {
                         var width = x.rangeBand() / (stacked && !data[j].nonStackable ? 1 : maxSeriesCount );
-                        return stacked ? 'translate(' + x(getX(d,i)) + ',' + (0) + ')' : 'translate(' + (x(getX(d,i)) + width / 2.0 + 4) + ',' + (y(yDomain[0]) - y(0) - (data[j].valueLabelOffset || 0)) + ') rotate(-90,'+ calculateSerieX(d) +','+y(0)+')' ;
+
+                        return stacked ? 'translate(' + nv.utils.NaNtoZero(x(getX(d,i))) + ',' + (0) + ')' : 'translate(' + nv.utils.NaNtoZero(x(getX(d,i)) + width / 2.0 + 4) + ',' + nv.utils.NaNtoZero(y(yDomain[0]) - y(0) - (data[j].valueLabelOffset || 0)) + ') rotate(-90,'+ nv.utils.NaNtoZero(calculateSerieX(d)) +',' + nv.utils.NaNtoZero(y(0)) +')' ;
                     })
                 ;
             } else {
@@ -9416,13 +9418,13 @@ nv.models.multiBar = function() {
                                 }
                             }
                         }
-                        return yVal;
+                        return nv.utils.NaNtoZero(yVal);
                     })
                     .attr('height', function(d,i,j) {
                         if (!data[j].nonStackable) {
-                            return Math.max(Math.abs(y(d.y+d.y0) - y(d.y0)), 0);
+                            return nv.utils.NaNtoZero(Math.max(Math.abs(y(d.y+d.y0) - y(d.y0)), 0));
                         } else {
-                            return Math.max(Math.abs(y(getY(d,i)) - y(0)), 0) || 0;
+                            return nv.utils.NaNtoZero(Math.max(Math.abs(y(getY(d,i)) - y(0)), 0) || 0);
                         }
                     })
                     .attr('x', function(d,i,j) {
@@ -9433,11 +9435,11 @@ nv.models.multiBar = function() {
                                 width = data[j].nonStackableSeries * x.rangeBand()/(nonStackableCount*2);
                             }
                         }
-                        return width;
+                        return nv.utils.NaNtoZero(width);
                     })
                     .attr('width', function(d,i,j){
                         if (!data[j].nonStackable) {
-                            return x.rangeBand();
+                            return nv.utils.NaNtoZero(x.rangeBand());
                         } else {
                             // if all series are nonStacable, take the full width
                             var width = (x.rangeBand() / nonStackableCount);
@@ -9446,7 +9448,7 @@ nv.models.multiBar = function() {
                             if (data.length !== nonStackableCount) {
                                 width = x.rangeBand()/(nonStackableCount*2);
                             }
-                            return width;
+                            return nv.utils.NaNtoZero(width);
                         }
                     });
             }
@@ -9455,14 +9457,14 @@ nv.models.multiBar = function() {
                     .attr('x', calculateSerieX)
                     .attr('width', x.rangeBand() / maxSeriesCount)
                     .attr('y', function(d,i) {
-                        return getY(d,i) < 0 ?
+                        return nv.utils.NaNtoZero(getY(d,i) < 0 ?
                             y(0) :
                                 y(0) - y(getY(d,i)) < 1 ?
                             y(0) - 1 :
-                            y(getY(d,i)) || 0;
+                            y(getY(d,i)) || 0);
                     })
                     .attr('height', function(d,i) {
-                        return Math.max(Math.abs(y(getY(d,i)) - y(0)),1) || 0;
+                        return nv.utils.NaNtoZero(Math.max(Math.abs(y(getY(d,i)) - y(0)),1) || 0);
                     });
             }
 
