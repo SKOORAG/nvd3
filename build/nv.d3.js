@@ -1,4 +1,4 @@
-/* nvd3 version 1.8.5-dev (https://github.com/novus/nvd3) 2020-04-29 */
+/* nvd3 version 1.8.5-dev (https://github.com/novus/nvd3) 2022-01-25 */
 (function(){
 // set up main nv object
 var nv = {};
@@ -189,6 +189,7 @@ nv.interactiveGuideline = function() {
         ,   width = null
         ,   height = null
         ,   xScale = d3.scale.linear()
+        ,   yScale = null
         ,   dispatch = d3.dispatch('elementMousemove', 'elementMouseout', 'elementClick', 'elementDblclick', 'elementMouseDown', 'elementMouseUp')
         ,   showGuideLine = true
         ,   svgContainer = null // Must pass the chart's svg, we'll use its mousemove event.
@@ -289,6 +290,7 @@ nv.interactiveGuideline = function() {
 
                 var scaleIsOrdinal = typeof xScale.rangeBands === 'function';
                 var pointXValue = undefined;
+                var xDomain = xScale.domain();
 
                 // Ordinal scale has no invert method
                 if (scaleIsOrdinal) {
@@ -311,10 +313,42 @@ nv.interactiveGuideline = function() {
                     pointXValue = xScale.invert(mouseX);
                 }
 
+                var pointYValue = undefined;
+                var yDomain = undefined;
+
+                if (yScale) {
+                    yDomain = yScale.domain();
+                    var scaleIsOrdinal = typeof yScale.rangeBands === 'function';
+
+                    // Ordinal scale has no invert method
+                    if (scaleIsOrdinal) {
+                        var elementIndex = d3.bisect(yScale.range(), mouseY) - 1;
+                        // Check if mouseY is in the range band
+                        if (yScale.range()[elementIndex] + yScale.rangeBand() >= mouseY) {
+                            pointYValue = yScale.domain()[d3.bisect(yScale.range(), mouseY) - 1];
+                        }
+                        else {
+                            dispatch.elementMouseout({
+                                mouseX: mouseX,
+                                mouseY: mouseY
+                            });
+                            layer.renderGuideLine(null); //hide the guideline
+                            tooltip.hidden(true);
+                            return;
+                        }
+                    }
+                    else {
+                        pointYValue = yScale.invert(mouseY);
+                    }
+                }
+
                 dispatch.elementMousemove({
                     mouseX: mouseX,
                     mouseY: mouseY,
-                    pointXValue: pointXValue
+                    pointXValue: pointXValue,
+                    pointYValue: pointYValue,
+                    xDomain: xDomain,
+                    yDomain: yDomain
                 });
 
                 //If user double clicks the layer, fire a elementDblclick
@@ -322,7 +356,10 @@ nv.interactiveGuideline = function() {
                     dispatch.elementDblclick({
                         mouseX: mouseX,
                         mouseY: mouseY,
-                        pointXValue: pointXValue
+                        pointXValue: pointXValue,
+                        pointYValue: pointYValue,
+                        xDomain: xDomain,
+                        yDomain: yDomain
                     });
                 }
 
@@ -331,7 +368,10 @@ nv.interactiveGuideline = function() {
                     dispatch.elementClick({
                         mouseX: mouseX,
                         mouseY: mouseY,
-                        pointXValue: pointXValue
+                        pointXValue: pointXValue,
+                        pointYValue: pointYValue,
+                        xDomain: xDomain,
+                        yDomain: yDomain
                     });
                 }
 
@@ -340,7 +380,10 @@ nv.interactiveGuideline = function() {
                 	dispatch.elementMouseDown({
                 		mouseX: mouseX,
                 		mouseY: mouseY,
-                		pointXValue: pointXValue
+                		pointXValue: pointXValue,
+                        pointYValue: pointYValue,
+                        xDomain: xDomain,
+                        yDomain: yDomain
                 	});
                 }
 
@@ -349,7 +392,10 @@ nv.interactiveGuideline = function() {
                 	dispatch.elementMouseUp({
                 		mouseX: mouseX,
                 		mouseY: mouseY,
-                		pointXValue: pointXValue
+                		pointXValue: pointXValue,
+                        pointYValue: pointYValue,
+                        xDomain: xDomain,
+                        yDomain: yDomain
                 	});
                 }
             }
@@ -411,6 +457,12 @@ nv.interactiveGuideline = function() {
     layer.xScale = function(_) {
         if (!arguments.length) return xScale;
         xScale = _;
+        return layer;
+    };
+
+    layer.yScale = function(_) {
+        if (!arguments.length) return yScale;
+        yScale = _;
         return layer;
     };
 
@@ -2562,7 +2614,7 @@ nv.models.bullet = function() {
         , container = null
         , tickFormat = null
         , color = nv.utils.getColor(['#1f77b4'])
-        , dispatch = d3.dispatch('elementMouseover', 'elementMouseout', 'elementMousemove')
+        , dispatch = d3.dispatch('chartClick', 'elementMouseover', 'elementMouseout', 'elementMousemove')
         , defaultRangeLabels = ["Maximum", "Mean", "Minimum"]
         , legacyRangeClassNames = ["Max", "Avg", "Min"]
         , duration = 1000
@@ -2584,6 +2636,14 @@ nv.models.bullet = function() {
 
             container = d3.select(this);
             nv.utils.initSVG(container);
+
+            container.on('click', function (d, i) {
+                dispatch.chartClick({
+                    data: d,
+                    index: i,
+                    pos: d3.event
+                });
+            });
 
             var rangez = ranges.call(this, d, i).slice(),
                 markerz = markers.call(this, d, i).slice(),
@@ -2633,14 +2693,6 @@ nv.models.bullet = function() {
             var gEnter = wrapEnter.append('g');
             var g = wrap.select('g');
 
-            for(var i=0,il=rangez.length; i<il; i++){
-                var rangeClassNames = 'nv-range nv-range'+i;
-                if(i <= 2){
-                    rangeClassNames = rangeClassNames + ' nv-range'+legacyRangeClassNames[i];
-                }
-                gEnter.append('rect').attr('class', rangeClassNames);
-            }
-
             gEnter.append('rect').attr('class', 'nv-measure');
 
             wrap.attr('transform', 'translate(' + margin.left + ',' + margin.top + ')');
@@ -2650,16 +2702,47 @@ nv.models.bullet = function() {
             var xp0 = function(d) { return d < xd[0] ? x0(d) : x0(xd[0]) },
                 xp1 = function(d) { return d < xd[0] ? x1(d) : x1(xd[0]) };
 
-            for(var i=0,il=rangez.length; i<il; i++){
-                var range = rangez[i];
-                g.select('rect.nv-range'+i)
-                    .datum(range)
-                    .attr('height', availableHeight)
-                    .transition()
-                    .duration(duration)
-                    .attr('width', w1(range))
-                    .attr('x', xp1(xd[0]))
-            }
+            var gRanges = g.selectAll("rect.nv-range").data(rangez);
+
+            gRanges
+              .enter()
+              .append('rect')
+              .attr('class', 'nv-range')
+              .attr('height', availableHeight)
+              .attr('width', function(d){return w1(d)})
+              .attr('x', xp1(xd[0]))
+              .on('mouseover', function(d,i) {
+                  var label = rangeLabelz[i] || defaultRangeLabels[i];
+                  dispatch.elementMouseover({
+                      value: d,
+                      label: label,
+                      color: d3.select(this).style("fill")
+                  })
+              })
+              .on('mousemove', function() {
+                  dispatch.elementMousemove({
+                      value: measurez[0],
+                      label: measureLabelz[0] || 'Previous',
+                      color: d3.select(this).style("fill")
+                  })
+              })
+              .on('mouseout', function(d,i) {
+                  var label = rangeLabelz[i] || defaultRangeLabels[i];
+                  dispatch.elementMouseout({
+                      value: d,
+                      label: label,
+                      color: d3.select(this).style("fill")
+                  })
+              });
+
+            gRanges
+              .transition()
+              .duration(duration)
+              .attr('height', availableHeight)
+              .attr('width', function(d){return w1(d)})
+              .attr('x', xp1(xd[0]));
+
+            gRanges.exit().remove();
 
             g.select('rect.nv-measure')
                 .style('fill', color)
@@ -2696,9 +2779,10 @@ nv.models.bullet = function() {
             var markerData = markerz.map( function(marker, index) {
                 return {value: marker, label: markerLabelz[index]}
             });
-            gEnter
-              .selectAll("path.nv-markerTriangle")
-              .data(markerData)
+
+            var gMarkers = g.selectAll("path.nv-markerTriangle").data(markerData);
+
+            gMarkers
               .enter()
               .append('path')
               .attr('class', 'nv-markerTriangle')
@@ -2727,18 +2811,20 @@ nv.models.bullet = function() {
                   })
               });
 
-            g.selectAll("path.nv-markerTriangle")
-              .data(markerData)
+            gMarkers
               .transition()
               .duration(duration)
               .attr('transform', function(d) { return 'translate(' + x1(d.value) + ',' + (availableHeight / 2) + ')' });
 
+            gMarkers.exit().remove();
+
             var markerLinesData = markerLinez.map( function(marker, index) {
                 return {value: marker, label: markerLineLabelz[index]}
             });
-            gEnter
-              .selectAll("line.nv-markerLine")
-              .data(markerLinesData)
+
+            var gMarkerLines = g.selectAll("line.nv-markerLine").data(markerLinesData);
+
+            gMarkerLines
               .enter()
               .append('line')
               .attr('cursor', '')
@@ -2771,37 +2857,13 @@ nv.models.bullet = function() {
                   })
               });
 
-            g.selectAll("line.nv-markerLine")
-              .data(markerLinesData)
+            gMarkerLines
               .transition()
               .duration(duration)
               .attr('x1', function(d) { return x1(d.value) })
               .attr('x2', function(d) { return x1(d.value) });
 
-            wrap.selectAll('.nv-range')
-                .on('mouseover', function(d,i) {
-                    var label = rangeLabelz[i] || defaultRangeLabels[i];
-                    dispatch.elementMouseover({
-                        value: d,
-                        label: label,
-                        color: d3.select(this).style("fill")
-                    })
-                })
-                .on('mousemove', function() {
-                    dispatch.elementMousemove({
-                        value: measurez[0],
-                        label: measureLabelz[0] || 'Previous',
-                        color: d3.select(this).style("fill")
-                    })
-                })
-                .on('mouseout', function(d,i) {
-                    var label = rangeLabelz[i] || defaultRangeLabels[i];
-                    dispatch.elementMouseout({
-                        value: d,
-                        label: label,
-                        color: d3.select(this).style("fill")
-                    })
-                });
+            gMarkerLines.exit().remove();
         });
 
         return chart;
@@ -5474,6 +5536,474 @@ nv.models.furiousLegend = function() {
 
     return chart;
 };
+nv.models.gauge = function() {
+    "use strict";
+
+    //============================================================
+    // Public Variables with Default Settings
+    //------------------------------------------------------------
+
+    var margin = {top: 0, right: 0, bottom: 0, left: 0}
+        , width = 500
+        , height = 500
+        , id = Math.floor(Math.random() * 10000) //Create semi-unique ID in case user doesn't select one
+        , color = nv.utils.getColor("#dee0e2")
+        , valueFormat = d3.format(',.2f')
+        , minMaxFormat = undefined
+        , title = false
+        , showMinMaxLabels = false
+        , min = 0
+        , max = 100
+        , dispatch = d3.dispatch('chartClick', 'renderEnd', 'elementMousemove', 'elementMouseover', 'elementMouseout', 'renderEnd')
+        , duration = 1000
+        , rangeValid = true
+        ;
+
+
+    //============================================================
+    // chart function
+    //------------------------------------------------------------
+
+    var renderWatch = nv.utils.renderWatch(dispatch);
+
+    function chart(selection) {
+        renderWatch.reset();
+        selection.each(function(data) {
+            var availableWidth = width - margin.left - margin.right
+                , availableHeight = height - margin.top - margin.bottom
+                , container = d3.select(this)
+                ;
+
+            var cx = availableWidth / 2;
+            var cy = availableHeight / 2;
+
+            nv.utils.initSVG(container);
+
+            var radius = Math.min(availableWidth, availableHeight) / 2;
+
+            var ranges = data[0].ranges || [];
+
+            var normalizedMin = min || 0;
+            var normalizedMax = max || 1;
+
+            var rangeValid = max > min;
+
+            var range = normalizedMax - normalizedMin;
+
+            minMaxFormat = minMaxFormat || valueFormat;
+
+            var fontSize = Math.round(Math.min(availableWidth, availableHeight) / 10);
+
+            var zones = []
+
+            if (rangeValid && ranges && ranges.length > 0){
+                var lowerRanges = ranges.filter(function(r){return r.y >= normalizedMin})
+                var upperRanges = ranges.filter(function(r){return r.y0 <= normalizedMax})
+
+                for(var i = 0, il=lowerRanges.length; i<il; i++){
+                  var range = lowerRanges[i];
+                  zones.push({id: range.label, from: (i > 0 ? lowerRanges[i - 1].y : normalizedMin), to: range.y, color: range.color});
+                }
+
+                zones.push({id: "ok", from: (lowerRanges.length > 0 ? lowerRanges[lowerRanges.length - 1].y : normalizedMin), to: (upperRanges.length > 0 ? upperRanges[0].y0 : max), color: nv.utils.getColor(color || "#75cc04")});
+
+                for(var i = 0, il=upperRanges.length; i<il; i++){
+                  var range = upperRanges[i];
+                  zones.push({id: range.label, from: range.y0, to: (i < il - 1 ? upperRanges[i + 1].y0 : normalizedMax), color: range.color});
+                }
+            } else {
+                zones.push({id: "ok", from: normalizedMin, to: normalizedMax, color: color});
+            }
+
+            // Setup containers and skeleton of chart
+            var wrap = container.selectAll('.nv-wrap.nv-gauge').data(data);
+            var wrapEnter = wrap.enter().append('g').attr('class','nvd3 nv-wrap nv-gauge nv-chart-' + id);
+            var gEnter = wrapEnter.append('g');
+            gEnter.append('g').attr('class', 'nv-gaugeBands');
+            gEnter.append('g').attr('class', 'nv-gaugeTitle');
+            gEnter.append('g').attr('class', 'nv-gaugeNeedle');
+            gEnter.append('g').attr('class', 'nv-gaugeLabel');
+            gEnter.append('g').attr('class', 'nv-gaugeMinLabel');
+            gEnter.append('g').attr('class', 'nv-gaugeMaxLabel');
+
+            var g_title = wrap.select('g.nv-gaugeTitle');
+            var g_bands = wrap.select('g.nv-gaugeBands');
+            var g_needle = wrap.select('g.nv-gaugeNeedle');
+            var g_label = wrap.select('g.nv-gaugeLabel');
+            var g_minLabel = wrap.select('g.nv-gaugeMinLabel');
+            var g_maxLabel = wrap.select('g.nv-gaugeMaxLabel');
+
+            wrap.attr('transform', 'translate(' + margin.left + ',' + margin.top + ')');
+
+            var gaugeBandData = zones.map(function(zone, i){
+                return {
+                    id: zone.id,
+                    from: zone.from,
+                    to: zone.to,
+                    color: zone.color,
+                    min: normalizedMin,
+                    max: normalizedMax
+                };
+            });
+
+            var gaugeArc = d3.svg.arc()
+                .startAngle(function(d){return valueToRadians(d.from, d.min, d.max)})
+                .endAngle(function(d){return valueToRadians(d.to, d.min, d.max)})
+                .innerRadius(function(d){return 0.65 * radius})
+                .outerRadius(function(d){return 0.85 * radius});
+
+            var gBands = g_bands.selectAll("path.band").data(gaugeBandData, function(d){return d.id});
+
+            gBands.enter().append("path")
+                    .style("fill", function(d){return d.color;})
+                    .attr("class", "band")
+                    .attr("d", gaugeArc);
+
+            gBands.transition().duration(duration)
+                    .style("fill", function(d){return d.color;})
+                    // use custom tween function because d3 can't properly tween those arcs
+                    // TODO: This is a tween that doesn't animate, write a proper implementation later
+                    .attrTween("d", function(d){
+                        return function(t){
+                            return gaugeArc(d);}
+                        });
+
+            gBands.exit().remove();
+
+            // draw needle
+
+            var needleData = [[{x: -0.8 * radius, y: 0}, {x: 0, y: 0}]];
+
+            var needleLine = d3.svg.line()
+                .x(function(d) { return d.x; })
+                .y(function(d) { return d.y; })
+
+            var gNeedle = g_needle.selectAll("path.needle").data(needleData);
+
+            gNeedle.enter().append("path")
+                .attr("class", "needle")
+                .attr("d", needleLine)
+                .attr("stroke", "#262a2f")
+                .attr("stroke-width", function(d){return radius * 0.04})
+                .attr("transform", function(d){
+                    var dv = data[0].value;
+
+                    if(dv < normalizedMin){
+                        dv = normalizedMin - (normalizedMax - normalizedMin) * 0.02;
+                    } else if(dv > normalizedMax){
+                        dv = normalizedMax + (normalizedMax - normalizedMin) * 0.02
+                    }
+
+                    return "rotate(" + valueToDegrees(dv, normalizedMin, normalizedMax) + ")"
+                });
+
+            gNeedle.transition().duration(duration)
+                .attr("d", needleLine)
+                .attr("stroke-width", function(d){return radius * 0.04})
+                .attr("transform", function(d){
+                    var dv = data[0].value;
+
+                    if(dv < normalizedMin){
+                        dv = normalizedMin - (normalizedMax - normalizedMin) * 0.02;
+                    } else if (dv > normalizedMax) {
+                        dv = normalizedMax + (normalizedMax - normalizedMin) * 0.02
+                    }
+
+                    return "rotate(" + valueToDegrees(dv, normalizedMin, normalizedMax) + ")"
+                });
+
+            gNeedle.exit().remove();
+
+            var gNeedleCircle = g_needle.selectAll("circle.needle").data(needleData)
+
+            gNeedleCircle.enter().append('circle')
+                .attr("class", "needle")
+                .attr("fill", "#262a2f")
+                .attr('cx', 0)
+                .attr('cy', 0)
+                .attr('r', function(d){return 0.1 * radius});
+
+            gNeedleCircle.transition().duration(duration)
+                .attr('r', function(d){return 0.1 * radius});
+
+            gNeedleCircle.exit().remove();
+
+            wrap.selectAll('.nv-gaugeBands path')
+                .attr("transform", function () { return "translate(" + cx + ", " + (cy - 0.08 * radius) + ") rotate(270)" });
+
+            wrap.select('.nv-gaugeNeedle')
+                .attr('transform', 'translate(' + cx + ',' + (cy - 0.08 * radius) + ')');
+
+            wrap.select('.nv-gaugeTitle')
+                .attr('transform', 'translate(' + cx + ',' + (cy / 2 + fontSize / 2) + ')');
+
+            wrap.select('.nv-gaugeLabel')
+                .attr('transform', 'translate(' + cx + ',' + (cy + radius / 2 - fontSize * 0.9) + ')');
+
+            if (showMinMaxLabels && rangeValid) {
+                wrap.select('.nv-gaugeMinLabel')
+                    .attr('transform', 'translate(' + (cx - radius / 1.65) + ',' + (cy + radius / 1.35 - fontSize * 0.8) + ')');
+
+                wrap.select('.nv-gaugeMaxLabel')
+                    .attr('transform', 'translate(' + (cx + radius / 1.65) + ',' + (cy + radius / 1.35 - fontSize * 0.8) + ')');
+            }
+
+            // draw title
+            if (title) {
+                g_title.append("text")
+                    .attr("dy", fontSize / 2)
+                    .attr("text-anchor", "middle")
+                    .text(title)
+                    .style("font-size", fontSize + "px");
+            }
+
+            var labelData = [data[0].value];
+
+            // draw value
+            var gLabel = g_label.selectAll("text").data(labelData)
+
+            gLabel.enter().append("text")
+                .attr("dy", function(){return fontSize / 2})
+                .attr("text-anchor", "middle")
+                .text(valueFormat)
+                .style("font-size", function(d){return ((Math.min(availableHeight, availableWidth)) * 0.7 / (Math.max(valueFormat(d).length, 3) + 2)) + "px"; });
+
+            gLabel.transition().duration(duration)
+                .attr("dy", function(){return fontSize / 2})
+                .text(valueFormat)
+                .style("font-size", function(d){return ((Math.min(availableHeight, availableWidth)) * 0.7 / (Math.max(valueFormat(d).length, 3) + 2)) + "px"; });
+
+            gLabel.exit().remove();
+
+            var minData = [];
+            var maxData = [];
+
+            if (showMinMaxLabels && rangeValid) {
+              minData.push(normalizedMin);
+              maxData.push(normalizedMax);
+            }
+
+            var gMinLabel = g_minLabel.selectAll("text").data(minData)
+
+            gMinLabel.enter().append("text")
+                .attr("dy", fontSize / 2)
+                .attr("text-anchor", "middle")
+                .text(minMaxFormat(normalizedMin))
+                .style("font-size", fontSize*0.7 + "px");
+
+            gMinLabel.transition().duration(duration)
+                .attr("dy", fontSize / 2)
+                .text(minMaxFormat(normalizedMin))
+                .style("font-size", fontSize*0.7 + "px");
+
+            gMinLabel.exit().remove();
+
+            var gMaxLabel = g_maxLabel.selectAll("text").data(maxData)
+
+            gMaxLabel.enter().append("text")
+                .attr("dy", fontSize / 2)
+                .attr("text-anchor", "middle")
+                .text(minMaxFormat(max))
+                .style("font-size", fontSize*0.7 + "px");
+
+            gMaxLabel.transition().duration(duration)
+                .attr("dy", fontSize / 2)
+                .text(minMaxFormat(normalizedMax))
+                .style("font-size", fontSize*0.7 + "px");
+
+            gMaxLabel.exit().remove();
+
+            container.on('click', function(d,i) {
+                dispatch.chartClick({
+                    data: d,
+                    index: i,
+                    pos: d3.event,
+                    id: id
+                });
+            });
+
+            wrapEnter.on('mouseover', function(d,i){
+                dispatch.elementMouseover({data: d});
+            })
+            .on('mouseout', function(d,i){
+                dispatch.elementMouseout({data: d})
+            })
+            .on('mousemove', function(d,i){
+                dispatch.elementMousemove({data: d});
+            });
+
+            function valueToDegrees(value, min, max) {
+                range = max - min;
+                return value / range * 270 - (min / range * 270 + 45);
+            }
+
+            function valueToRadians(value, min, max) {
+                return valueToDegrees(value, min, max) * Math.PI / 180;
+            }
+
+            function valueToPoint(value, factor, min, max, radius) {
+                return {
+                    x: cx - radius * factor * Math.cos(valueToRadians(value, min, max)),
+                    y: cy - radius * factor * Math.sin(valueToRadians(value, min, max))
+                };
+            }
+        });
+
+        renderWatch.renderEnd('gauge immediate');
+        return chart;
+    }
+
+    //============================================================
+    // Expose Public Variables
+    //------------------------------------------------------------
+
+    chart.dispatch = dispatch;
+    chart.options = nv.utils.optionsFunc.bind(chart);
+
+    chart._options = Object.create({}, {
+        // simple options, just get/set the necessary values
+        width:      {get: function(){return width;}, set: function(_){width=_;}},
+        height:     {get: function(){return height;}, set: function(_){height=_;}},
+        title:      {get: function(){return title;}, set: function(_){title=_;}},
+        showMinMaxLabels:    {get: function(){return showMinMaxLabels;}, set: function(_){showMinMaxLabels=_;}},
+        valueFormat:    {get: function(){return valueFormat;}, set: function(_){valueFormat=_;}},
+        minMaxFormat:    {get: function(){return minMaxFormat;}, set: function(_){minMaxFormat=_;}},
+        id:         {get: function(){return id;}, set: function(_){id=_;}},
+        min:         {get: function(){return min;}, set: function(_){min=_;}},
+        max:         {get: function(){return max;}, set: function(_){max=_;}},
+
+        // options that require extra logic in the setter
+        margin: {get: function(){return margin;}, set: function(_){
+            margin.top    = typeof _.top    != 'undefined' ? _.top    : margin.top;
+            margin.right  = typeof _.right  != 'undefined' ? _.right  : margin.right;
+            margin.bottom = typeof _.bottom != 'undefined' ? _.bottom : margin.bottom;
+            margin.left   = typeof _.left   != 'undefined' ? _.left   : margin.left;
+        }},
+        color: {get: function(){return color;}, set: function(_){
+            color=nv.utils.getColor(_);
+        }}
+    });
+
+    nv.utils.initOptions(chart);
+    return chart;
+};nv.models.gaugeChart = function() {
+    "use strict";
+
+    //============================================================
+    // Public Variables with Default Settings
+    //------------------------------------------------------------
+
+    var gauge = nv.models.gauge();
+    var tooltip = nv.models.tooltip();
+
+    var margin = {top: 0, right: 0, bottom: 0, left: 0}
+        , width = null
+        , height = null
+        , color = nv.utils.defaultColor()
+        , noData = null
+        , dispatch = d3.dispatch('renderEnd')
+        ;
+
+    //============================================================
+    // Chart function
+    //------------------------------------------------------------
+
+    var renderWatch = nv.utils.renderWatch(dispatch);
+
+    tooltip
+        .duration(0)
+        .headerEnabled(false)
+        .valueFormatter(function(d){return d;});
+
+    function chart(selection) {
+        renderWatch.reset();
+        renderWatch.models(gauge);
+
+        selection.each(function(data) {
+            var container = d3.select(this);
+            nv.utils.initSVG(container);
+
+            var availableWidth = nv.utils.availableWidth(width, container, margin),
+                availableHeight = nv.utils.availableHeight(height, container, margin);
+
+            chart.update = function() { chart(selection) };
+            chart.container = this;
+
+            // Display No Data message if there's nothing to show.
+            if (!data || data.value == undefined) {
+                nv.utils.noData(chart, container);
+                return chart;
+            } else {
+                container.selectAll('.nv-noData').remove();
+            }
+
+            // Setup containers and skeleton of chart
+            var wrap = container.selectAll('g.nv-wrap.nv-gaugeChart').data([data]);
+            var gEnter = wrap.enter().append('g').attr('class', 'nvd3 nv-wrap nv-gaugeChart').append('g');
+            var g = wrap.select('g');
+
+            gEnter.append('g').attr('class', 'nv-gaugeWrap');
+
+            wrap.attr('transform', 'translate(' + margin.left + ',' + margin.top + ')');
+
+            // Main Chart Component(s)
+            gauge.width(availableWidth).height(availableHeight);
+            var gaugeWrap = g.select('.nv-gaugeWrap').datum([data]);
+            d3.transition(gaugeWrap).call(gauge);
+        });
+
+        renderWatch.renderEnd('gaugeChart immediate');
+        return chart;
+    }
+
+    gauge.dispatch.on('elementMouseover.tooltip', function(evt) {
+        evt.series = [evt.data];
+        tooltip.data(evt).hidden(false);
+    });
+
+    gauge.dispatch.on('elementMouseout.tooltip', function(evt) {
+        tooltip.hidden(true);
+    });
+
+    gauge.dispatch.on('elementMousemove.tooltip', function(evt) {
+        tooltip();
+    });
+
+    //============================================================
+    // Expose Public Variables
+    //------------------------------------------------------------
+
+    // expose chart's sub-components
+    chart.dispatch = dispatch;
+    chart.gauge = gauge;
+    chart.tooltip = tooltip;
+    chart.options = nv.utils.optionsFunc.bind(chart);
+
+    // use Object get/set functionality to map between vars and chart functions
+    chart._options = Object.create({}, {
+        // simple options, just get/set the necessary values
+        width:      {get: function(){return width;}, set: function(_){width=_;}},
+        height:     {get: function(){return height;}, set: function(_){height=_;}},
+        noData:         {get: function(){return noData;}, set: function(_){noData=_;}},
+
+        // options that require extra logic in the setter
+        color: {get: function(){return color;}, set: function(_){
+            color = _;
+            gauge.color(color);
+        }},
+        margin: {get: function(){return margin;}, set: function(_){
+            margin.top    = _.top    !== undefined ? _.top    : margin.top;
+            margin.right  = _.right  !== undefined ? _.right  : margin.right;
+            margin.bottom = _.bottom !== undefined ? _.bottom : margin.bottom;
+            margin.left   = _.left   !== undefined ? _.left   : margin.left;
+        }}
+    });
+
+    nv.utils.inheritOptions(chart, gauge);
+    nv.utils.initOptions(chart);
+
+    return chart;
+};
 //TODO: consider deprecating and using multibar with single series for this
 nv.models.historicalBar = function() {
     "use strict";
@@ -7972,6 +8502,463 @@ nv.models.linePlusBarChart = function() {
 
     return chart;
 };
+nv.models.monitor = function() {
+    "use strict";
+
+    //============================================================
+    // Public Variables with Default Settings
+    //------------------------------------------------------------
+
+    var margin = {top: 0, right: 0, bottom: 0, left: 0}
+        , width = 600
+        , height = 600
+        , mode = "count"
+        , modes = {count: function(d) { return 1; }, value: function(d) { return d.value || d.size }, size: function(d) { return d.value || d.size }}
+        , id = Math.floor(Math.random() * 10000) //Create semi-unique ID in case user doesn't select one
+        , container = null
+        , color = nv.utils.defaultColor()
+        , strokeColor = "#FFF"
+        , showLabels = false
+        , labelFormat = function(d){if(mode === 'count'){return d.name + ' #' + d.value}else{return d.name + ' ' + (d.value || d.size)}}
+        , labelThreshold = 0.02
+        , sort = function(d1, d2){return d1.name > d2.name;}
+        , key = function(d,i){return d.name;}
+        , groupColorByParent = true
+        , duration = 500
+        , dispatch = d3.dispatch('chartClick', 'elementClick', 'elementDblClick', 'elementMousemove', 'elementMouseover', 'elementMouseout', 'renderEnd');
+
+    //============================================================
+    // aux functions and setup
+    //------------------------------------------------------------
+
+    var x = d3.scale.linear().range([0, 2 * Math.PI]);
+    var y = d3.scale.sqrt();
+
+    var partition = d3.layout.partition().sort(sort);
+
+    var node, availableWidth, availableHeight, radius;
+    var prevPositions = {};
+
+    var arc = d3.svg.arc()
+        .startAngle(function(d) {return Math.max(0, Math.min(2 * Math.PI, x(d.x))) })
+        .endAngle(function(d) {return Math.max(0, Math.min(2 * Math.PI, x(d.x + d.dx))) })
+        .innerRadius(function(d) {return Math.max(0, y(d.y)) })
+        .outerRadius(function(d) {return Math.max(0, y(d.y + d.dy)) });
+
+    function rotationToAvoidUpsideDown(d) {
+        var centerAngle = computeCenterAngle(d);
+        if(centerAngle > 90){
+            return 180;
+        }
+        else {
+            return 0;
+        }
+    }
+
+    function computeCenterAngle(d) {
+        var startAngle = Math.max(0, Math.min(2 * Math.PI, x(d.x)));
+        var endAngle = Math.max(0, Math.min(2 * Math.PI, x(d.x + d.dx)));
+        var centerAngle = (((startAngle + endAngle) / 2) * (180 / Math.PI)) - 90;
+        return centerAngle;
+    }
+
+    function computeNodePercentage(d) {
+        var startAngle = Math.max(0, Math.min(2 * Math.PI, x(d.x)));
+        var endAngle = Math.max(0, Math.min(2 * Math.PI, x(d.x + d.dx)));
+        return (endAngle - startAngle) / (2 * Math.PI);
+    }
+
+    function arcTweenUpdate(d) {
+        var ipo = d3.interpolate({x: d.x0, dx: d.dx0, y: d.y0, dy: d.dy0}, d);
+
+        return function (t) {
+            var b = ipo(t);
+
+            d.x0 = b.x;
+            d.dx0 = b.dx;
+            d.y0 = b.y;
+            d.dy0 = b.dy;
+
+            return arc(b);
+        };
+    }
+
+    function updatePrevPosition(node) {
+        var k = key(node);
+        if(! prevPositions[k]) prevPositions[k] = {};
+        var pP = prevPositions[k];
+        pP.dx = node.dx;
+        pP.x = node.x;
+        pP.dy = node.dy;
+        pP.y = node.y;
+    }
+
+    function storeRetrievePrevPositions(nodes) {
+        nodes.forEach(function(n){
+            var k = key(n);
+            var pP = prevPositions[k];
+            //console.log(k,n,pP);
+            if( pP ){
+                n.dx0 = pP.dx;
+                n.x0 = pP.x;
+                n.dy0 = pP.dy;
+                n.y0 = pP.y;
+            }
+            else {
+                n.dx0 = n.dx;
+                n.x0 = n.x;
+                n.dy0 = n.dy;
+                n.y0 = n.y;
+            }
+            updatePrevPosition(n);
+        });
+    }
+
+    //============================================================
+    // chart function
+    //------------------------------------------------------------
+    var renderWatch = nv.utils.renderWatch(dispatch);
+
+    function caculateDepth(nodes){
+        if (!nodes || nodes.length == 0){
+            return 0;
+        }
+
+        var depth = 1;
+        var childDepth = 0;
+        for (var i=0,il=nodes.length; i < il; i++){
+           var d = caculateDepth(nodes[i].children);
+           if (d > childDepth){
+             childDepth = d;
+           }
+        }
+        depth = depth + childDepth;
+
+        return depth;
+    }
+
+    function fixY(nodes, depth, d) {
+        var part = 1 / depth;
+        for (var i=0,il=nodes.length; i < il; i++){
+            var node = nodes[i];
+            node.y = part * Math.max(0, node.depth - 1);
+            node.dy = part * Math.max(0, node.depth);
+        }
+    }
+
+    function getFill(d){
+        if (d.color) {
+            return d.color;
+        }
+        else if (groupColorByParent) {
+            return color((d.children ? d : d.parent).name);
+        }
+        else {
+            return color(d.name);
+        }
+    }
+
+    function chart(selection) {
+        renderWatch.reset();
+
+        selection.each(function(data) {
+            container = d3.select(this);
+            availableWidth = nv.utils.availableWidth(width, container, margin);
+            availableHeight = nv.utils.availableHeight(height, container, margin);
+            radius = Math.min(availableWidth, availableHeight) / 2;
+
+            var depth = caculateDepth(data) - 1;
+
+            y.range([radius, radius * 0.7]);
+
+            // Setup containers and skeleton of chart
+            var wrap = container.select('g.nvd3.nv-wrap.nv-sunburst');
+            if( !wrap[0][0] ) {
+                wrap = container.append('g')
+                    .attr('class', 'nvd3 nv-wrap nv-sunburst nv-chart-' + id)
+                    .attr('transform', 'translate(' + ((availableWidth / 2) + margin.left + margin.right) + ',' + ((availableHeight / 2) + margin.top + margin.bottom) + ')');
+            } else {
+                wrap.attr('transform', 'translate(' + ((availableWidth / 2) + margin.left + margin.right) + ',' + ((availableHeight / 2) + margin.top + margin.bottom) + ')');
+            }
+
+            container.on('click', function (d, i) {
+                dispatch.chartClick({
+                    data: d,
+                    index: i,
+                    pos: d3.event,
+                    id: id
+                });
+            });
+
+            partition.value(modes[mode] || modes["count"]);
+
+            //reverse the drawing order so that the labels of inner
+            //arcs are drawn on top of the outer arcs.
+            var nodes = partition.nodes(data[0]).reverse()
+
+            fixY(nodes, depth);
+
+            storeRetrievePrevPositions(nodes);
+            var cG = wrap.selectAll('.arc-container').data(nodes, key)
+
+            //handle new datapoints
+            var cGE = cG.enter()
+                .append("g")
+                .attr("class",'arc-container')
+
+            cGE.append("path")
+                .attr("d", arc)
+                .style("fill", getFill)
+                .style("stroke", strokeColor)
+                .on('mouseover', function(d,i){
+                    d3.select(this).classed('hover', true).style('opacity', 0.8);
+                    dispatch.elementMouseover({
+                        data: d,
+                        color: d3.select(this).style("fill"),
+                        percent: computeNodePercentage(d)
+                    });
+                })
+                .on('mouseout', function(d,i){
+                    d3.select(this).classed('hover', false).style('opacity', 1);
+                    dispatch.elementMouseout({
+                        data: d
+                    });
+                })
+                .on('mousemove', function(d,i){
+                    dispatch.elementMousemove({
+                        data: d
+                    });
+                });
+
+            ///Iterating via each and selecting based on the this
+            ///makes it work ... a cG.selectAll('path') doesn't.
+            ///Without iteration the data (in the element) didn't update.
+            cG.each(function(d){
+                d3.select(this).select('path')
+                    .transition()
+                    .duration(duration)
+                    .attrTween('d', arcTweenUpdate)
+                    .style("fill", getFill);
+            });
+
+            if(showLabels){
+                //remove labels first and add them back
+                cG.selectAll('text').remove();
+
+                //this way labels are on top of newly added arcs
+                cG.append('text')
+                    .text( function(e){ return labelFormat(e)})
+                    .style("font-size", function(e){return ((Math.min(availableHeight, availableWidth)) * 1.3 / (labelFormat(e).length + 2)) + "px"; })
+                    .attr("dy", ".35em")
+                    .transition()
+                    .duration(duration)
+                    .attr("transform", function(d) {
+                        var width = this.getBBox().width;
+                        return "rotate(0)translate(" + (width / 2 * -1) + ", 0)";
+                    });
+            }
+
+            //remove unmatched elements ...
+            cG.exit()
+                .transition()
+                .duration(duration)
+                .attr('opacity',0)
+                .each('end',function(d){
+                    var k = key(d);
+                    prevPositions[k] = undefined;
+                })
+                .remove();
+        });
+
+
+        renderWatch.renderEnd('sunburst immediate');
+        return chart;
+    }
+
+    //============================================================
+    // Expose Public Variables
+    //------------------------------------------------------------
+
+    chart.dispatch = dispatch;
+    chart.options = nv.utils.optionsFunc.bind(chart);
+
+    chart._options = Object.create({}, {
+        // simple options, just get/set the necessary values
+        width:      {get: function(){return width;}, set: function(_){width=_;}},
+        height:     {get: function(){return height;}, set: function(_){height=_;}},
+        mode:       {get: function(){return mode;}, set: function(_){mode=_;}},
+        id:         {get: function(){return id;}, set: function(_){id=_;}},
+        duration:   {get: function(){return duration;}, set: function(_){duration=_;}},
+        groupColorByParent: {get: function(){return groupColorByParent;}, set: function(_){groupColorByParent=!!_;}},
+        showLabels: {get: function(){return showLabels;}, set: function(_){showLabels=!!_}},
+        labelFormat: {get: function(){return labelFormat;}, set: function(_){labelFormat=_}},
+        labelThreshold: {get: function(){return labelThreshold;}, set: function(_){labelThreshold=_}},
+        sort: {get: function(){return sort;}, set: function(_){
+            sort=_;
+            partition.sort(sort);
+        }},
+        key: {get: function(){return key;}, set: function(_){key=_}},
+        // options that require extra logic in the setter
+        margin: {get: function(){return margin;}, set: function(_){
+            margin.top    = _.top    != undefined ? _.top    : margin.top;
+            margin.right  = _.right  != undefined ? _.right  : margin.right;
+            margin.bottom = _.bottom != undefined ? _.bottom : margin.bottom;
+            margin.left   = _.left   != undefined ? _.left   : margin.left;
+        }},
+        color: {get: function(){return color;}, set: function(_){
+            color=nv.utils.getColor(_);
+        }},
+        strokeColor: {get: function(){return strokeColor;}, set: function(_){
+            strokeColor=nv.utils.getColor(_);
+        }}
+    });
+
+    nv.utils.initOptions(chart);
+    return chart;
+};
+
+
+nv.models.monitorChart = function() {
+    "use strict";
+
+    //============================================================
+    // Public Variables with Default Settings
+    //------------------------------------------------------------
+
+    var sunburst = nv.models.monitor();
+    var tooltip = nv.models.tooltip();
+
+    var margin = {top: 30, right: 20, bottom: 20, left: 20}
+        , width = null
+        , height = null
+        , color = nv.utils.defaultColor()
+        , showTooltipPercent = false
+        , id = Math.round(Math.random() * 100000)
+        , defaultState = null
+        , noData = null
+        , duration = 250
+        , dispatch = d3.dispatch('stateChange', 'changeState','renderEnd');
+
+
+    //============================================================
+    // Private Variables
+    //------------------------------------------------------------
+
+    var renderWatch = nv.utils.renderWatch(dispatch);
+
+    tooltip
+        .duration(0)
+        .headerEnabled(false)
+        .valueFormatter(function(d){return d;});
+
+    //============================================================
+    // Chart function
+    //------------------------------------------------------------
+
+    function chart(selection) {
+        renderWatch.reset();
+        renderWatch.models(sunburst);
+
+        selection.each(function(data) {
+            var container = d3.select(this);
+
+            nv.utils.initSVG(container);
+
+            var availableWidth = nv.utils.availableWidth(width, container, margin);
+            var availableHeight = nv.utils.availableHeight(height, container, margin);
+
+            chart.update = function() {
+                if (duration === 0) {
+                    container.call(chart);
+                } else {
+                    container.transition().duration(duration).call(chart);
+                }
+            };
+            chart.container = container;
+
+            // Display No Data message if there's nothing to show.
+            if (!data || !data.length) {
+                nv.utils.noData(chart, container);
+                return chart;
+            } else {
+                container.selectAll('.nv-noData').remove();
+            }
+
+            sunburst.width(availableWidth).height(availableHeight).margin(margin);
+            container.call(sunburst);
+        });
+
+        renderWatch.renderEnd('sunburstChart immediate');
+        return chart;
+    }
+
+    //============================================================
+    // Event Handling/Dispatching (out of chart's scope)
+    //------------------------------------------------------------
+
+    sunburst.dispatch.on('elementMouseover.tooltip', function(evt) {
+        evt.series = {
+            key: evt.data.name,
+            value: (evt.data.value || evt.data.size),
+            color: evt.color,
+            percent: evt.percent
+        };
+        if (!showTooltipPercent) {
+            delete evt.percent;
+            delete evt.series.percent;
+        }
+        tooltip.data(evt).hidden(false);
+    });
+
+    sunburst.dispatch.on('elementMouseout.tooltip', function(evt) {
+        tooltip.hidden(true);
+    });
+
+    sunburst.dispatch.on('elementMousemove.tooltip', function(evt) {
+        tooltip();
+    });
+
+    //============================================================
+    // Expose Public Variables
+    //------------------------------------------------------------
+
+    // expose chart's sub-components
+    chart.dispatch = dispatch;
+    chart.sunburst = sunburst;
+    chart.tooltip = tooltip;
+    chart.options = nv.utils.optionsFunc.bind(chart);
+
+    // use Object get/set functionality to map between vars and chart functions
+    chart._options = Object.create({}, {
+        // simple options, just get/set the necessary values
+        noData:             {get: function(){return noData;},               set: function(_){noData=_;}},
+        defaultState:       {get: function(){return defaultState;},         set: function(_){defaultState=_;}},
+        showTooltipPercent: {get: function(){return showTooltipPercent;},   set: function(_){showTooltipPercent=_;}},
+
+        // options that require extra logic in the setter
+        color: {get: function(){return color;}, set: function(_){
+            color = _;
+            sunburst.color(color);
+        }},
+        duration: {get: function(){return duration;}, set: function(_){
+            duration = _;
+            renderWatch.reset(duration);
+            sunburst.duration(duration);
+        }},
+        margin: {get: function(){return margin;}, set: function(_){
+            margin.top    = _.top    !== undefined ? _.top    : margin.top;
+            margin.right  = _.right  !== undefined ? _.right  : margin.right;
+            margin.bottom = _.bottom !== undefined ? _.bottom : margin.bottom;
+            margin.left   = _.left   !== undefined ? _.left   : margin.left;
+            sunburst.margin(margin);
+        }}
+    });
+    nv.utils.inheritOptions(chart, sunburst);
+    nv.utils.initOptions(chart);
+    return chart;
+
+};
+_ = require("lodash")
 
 nv.models.multiBar = function() {
     "use strict";
@@ -8008,6 +8995,7 @@ nv.models.multiBar = function() {
         , fillOpacity = 0.75
         , rangeBandCentreOffset = 0
         , dispatch = d3.dispatch('chartClick', 'elementClick', 'elementDblClick', 'elementMouseover', 'elementMouseout', 'elementMousemove', 'renderEnd')
+        , stackOrdered = false
         ;
 
     //============================================================
@@ -8068,30 +9056,63 @@ nv.models.multiBar = function() {
                         };}
                 )}];
 
-            if (stacked) {
-                var parsed = d3.layout.stack()
-                    .offset(stackOffset)
-                    .values(function(d){ return d.values })
-                    .y(getY)
-                (!data.length && hideable ? hideable : data);
+            var stackedData = undefined;
 
-                parsed.forEach(function(series, i){
-                    // if series is non-stackable, use un-parsed data
-                    if (series.nonStackable) {
-                        data[i].nonStackableSeries = nonStackableCount++;
-                        parsed[i] = data[i];
-                    } else {
-                        // don't stack this seires on top of the nonStackable seriees
-                        if (i > 0 && parsed[i - 1].nonStackable){
-                            parsed[i].values.map(function(d,j){
-                                d.y0 -= parsed[i - 1].values[j].y;
-                                d.y1 = d.y0 + d.y;
-                            });
+            if (stacked) {
+                if (!stackOrdered){
+                    var parsed = d3.layout.stack()
+                        .offset(stackOffset)
+                        .values(function(d){ return d.values })
+                        .y(getY)
+                    (!data.length && hideable ? hideable : data);
+
+                    parsed.forEach(function(series, i){
+                        // if series is non-stackable, use un-parsed data
+                        if (series.nonStackable) {
+                            data[i].nonStackableSeries = nonStackableCount++;
+                            parsed[i] = data[i];
+                        } else {
+                            // don't stack this seires on top of the nonStackable seriees
+                            if (i > 0 && parsed[i - 1].nonStackable){
+                                parsed[i].values.map(function(d,j){
+                                    d.y0 -= parsed[i - 1].values[j].y;
+                                    d.y1 = d.y0 + d.y;
+                                });
+                            }
                         }
-                    }
-                });
-                data = parsed;
+                    });
+                    data = parsed;
+                } else {
+                   stackedData = {};
+
+                   _.forEach(data, function(d){
+                      _.forEach(d.values, function(v){
+                        if(!stackedData[v.x]){
+                            stackedData[v.x] = [];
+                        }
+
+                        stackedData[v.x].push(v);
+                      });
+                   });
+
+                   _.forEach(stackedData, function(values,x){
+                      values = _.sortBy(_.filter(values, function(v){return _.isFinite(v.y) && v.y != 0}), function(v){return v.order});
+
+                      for(var i=0,il=values.length;i<il;i++){
+                        var value = values[i];
+
+                        if (i > 0){
+                          value.y0 = values[i - 1].y1;
+                          value.y1 = value.y0 + value.y;
+                        } else {
+                          value.y0 = 0;
+                          value.y1 = value.y;
+                        }
+                      }
+                   });
+                }
             }
+
             //add series index and key to each data point for reference
             data.forEach(function(series, i) {
                 series.values.forEach(function(point) {
@@ -8102,25 +9123,44 @@ nv.models.multiBar = function() {
 
             // HACK for negative value stacking
             if (stacked && data.length > 0) {
-                data[0].values.map(function(d,i) {
-                    var posBase = 0, negBase = 0;
-                    data.map(function(d, idx) {
-                        if (!data[idx].nonStackable) {
-                            var f = d.values[i]
-                            f.size = Math.abs(f.y);
-                            if (f.y<0)  {
-                                f.y1 = negBase;
-                                negBase = negBase - f.size;
-                            } else
-                            {
-                                f.y1 = f.size + posBase;
-                                posBase = posBase + f.size;
+                if (!stackOrdered) {
+                    data[0].values.map(function(d,i) {
+                        var posBase = 0, negBase = 0;
+                        data.map(function(d, idx) {
+                            if (!data[idx].nonStackable) {
+                                var f = d.values[i]
+                                f.size = Math.abs(f.y);
+                                if (f.y<0)  {
+                                    f.y1 = negBase;
+                                    negBase = negBase - f.size;
+                                } else
+                                {
+                                    f.y1 = f.size + posBase;
+                                    posBase = posBase + f.size;
+                                }
                             }
-                        }
 
+                        });
                     });
-                });
+                } else {
+                  _.forEach(stackedData, function(stack){
+                      stack = _.sortBy(_.filter(stack, function(v){return _.isFinite(v.y) && v.y != 0}), function(v){return v.order});
+
+                      var posBase = 0, negBase = 0;
+                      stack.forEach(function(v){
+                        v.size = Math.abs(v.y);
+                        if (v.y < 0)  {
+                            v.y1 = negBase;
+                            negBase = negBase - v.size;
+                        } else {
+                            v.y1 = v.size + posBase;
+                            posBase = posBase + v.size;
+                        }
+                      });
+                  });
+                }
             }
+
             // Setup Scales
             // remap and flatten the data for use in calculating the scales' domains
             var seriesData = (xDomain && yDomain) ? [] : // if we know xDomain and yDomain, no need to calculate
@@ -8233,8 +9273,8 @@ nv.models.multiBar = function() {
                     .attr('transform', function(d,i) { return 'translate(' + x(getX(d,i)) + ',0)'; })
                 ;
             bars
-                .style('fill', function(d,i,j){ return color(d, j, i);  })
-                .style('stroke', function(d,i,j){ return color(d, j, i); })
+                .style('fill', function(d,i,j){ return d.color ? color(d, j, i) : undefined; })
+                .style('stroke', function(d,i,j){ return d.color ? color(d, j, i) : undefined; })
                 .on('mouseover', function(d,i) { //TODO: figure out why j works above, but not here
                     d3.select(this).classed('hover', true);
                     dispatch.elementMouseover({
@@ -8474,6 +9514,7 @@ nv.models.multiBar = function() {
         fillOpacity: {get: function(){return fillOpacity;}, set: function(_){fillOpacity=_;}},
         showValues: {get: function(){return showValues;}, set: function(_){showValues=_;}},
         valueFormat: {get: function(){return valueFormat;}, set: function(_){valueFormat=_;}},
+        stackOrdered: {get: function(){return stackOrdered;}, set: function(_){stackOrdered=_;}},
 
         // options that require extra logic in the setter
         margin: {get: function(){return margin;}, set: function(_){
@@ -9782,15 +10823,16 @@ nv.models.multiChart = function() {
         noData = null,
         yDomain1,
         yDomain2,
-        getX = function(d) { return d.x },
-        getY = function(d) { return d.y},
+        getX = function(d) { return d ? d.x : 0 },
+        getY = function(d) { return d ? d.y : 0},
         interpolate = 'linear',
         interpolateBounds = 'linear',
         useVoronoi = true,
         interactiveLayer = nv.interactiveGuideline(),
         useInteractiveGuideline = false,
         legendRightAxisHint = ' (right axis)',
-        duration = 250
+        duration = 250,
+        hoverKey = undefined
         ;
 
     //============================================================
@@ -10171,7 +11213,26 @@ nv.models.multiChart = function() {
             }
             d3.transition(bounds2Wrap).call(bounds2);
 
+            if (dataScatters1.length) {
+                if(rbcOffset > 0){
+                    scatters1.padData(true);
+                    scatters1.padDataOuter(groupSpacing);
+                } else{
+                    scatters1.padData(false);
+                    scatters1.padDataOuter(0);
+                }
+            }
             d3.transition(scatters1Wrap).call(scatters1);
+
+            if (dataScatters2.length) {
+                if(rbcOffset > 0){
+                    scatters2.padData(true);
+                    scatters2.padDataOuter(groupSpacing);
+                } else{
+                    scatters2.padData(false);
+                    scatters2.padDataOuter(0);
+                }
+            }
             d3.transition(scatters2Wrap).call(scatters2);
 
             xAxis
@@ -10186,7 +11247,7 @@ nv.models.multiChart = function() {
             g.select('.nv-x.nv-axis')
                 .attr('transform',
                        'translate(' + rbcOffset + ', ' + (availableHeight + 3 / xAxisScale) + ') ' +
-                       'scale(' + xAxisScale + ', ' + xAxisScale + ')'
+                       'scale(' + xAxisScale + ', 1)'
                 )
 
             d3.transition(g.select('.nv-x.nv-axis'))
@@ -10419,7 +11480,8 @@ nv.models.multiChart = function() {
                         .data({
                             value: chart.x()( singlePoint,pointIndex ),
                             index: pointIndex,
-                            series: allData
+                            series: allData,
+                            key: hoverKey
                         })();
 
                     interactiveLayer.renderGuideLine(pointXLocation);
@@ -10428,6 +11490,71 @@ nv.models.multiChart = function() {
                 interactiveLayer.dispatch.on("elementMouseout",function(e) {
                     clearHighlights();
                 });
+
+                lines1.dispatch.on('elementMouseover', function(e){
+                     hoverKey = e.series.key;
+                });
+
+                lines1.dispatch.on('elementMouseout', function(e){
+                     hoverKey = undefined;
+                });
+
+                lines2.dispatch.on('elementMouseover', function(e){
+                    hoverKey = e.series.key;
+                });
+
+                lines2.dispatch.on('elementMouseout', function(e){
+                    hoverKey = undefined;
+                });
+
+                bars1.dispatch.on('elementMouseover', function(e){
+                    hoverKey = e.data.key;
+                });
+
+                bars1.dispatch.on('elementMouseout', function(e){
+                    hoverKey = undefined;
+                });
+
+                bars2.dispatch.on('elementMouseover', function(e){
+                    hoverKey = e.data.key;
+                });
+
+                bars2.dispatch.on('elementMouseout', function(e){
+                    hoverKey = undefined;
+                });
+
+                stack1.dispatch.on('areaMouseover', function(e){
+                    hoverKey = e.series;
+                });
+
+                stack1.dispatch.on('areaMouseout', function(e){
+                    hoverKey = undefined;
+                });
+
+                stack2.dispatch.on('areaMouseover', function(e){
+                    hoverKey = e.series;
+                });
+
+                stack2.dispatch.on('areaMouseout', function(e){
+                    hoverKey = undefined;
+                });
+
+                scatters1.dispatch.on('elementMouseover', function(e){
+                    hoverKey = e.series.key;
+                });
+
+                scatters2.dispatch.on('elementMouseover', function(e){
+                    hoverKey = e.series.key;
+                });
+
+                scatters1.dispatch.on('elementMouseout', function(e){
+                    hoverKey = undefined;
+                });
+
+                scatters2.dispatch.on('elementMouseout', function(e){
+                    hoverKey = undefined;
+                });
+
             } else {
                 lines1.dispatch.on('elementMouseover.tooltip', mouseover_line);
                 lines2.dispatch.on('elementMouseover.tooltip', mouseover_line);
@@ -10567,16 +11694,18 @@ nv.models.multiChart = function() {
             if (useInteractiveGuideline) {
                 bounds1.interactive(false);
                 bounds2.useVoronoi(false);
-                lines1.interactive(false);
-                lines1.useVoronoi(false);
-                lines2.interactive(false);
-                lines2.useVoronoi(false);
+                lines1.interactive(true);
+                lines1.useVoronoi(true);
+                lines2.interactive(true);
+                lines2.useVoronoi(true);
                 stack1.interactive(false);
                 stack1.useVoronoi(false);
                 stack2.interactive(false);
                 stack2.useVoronoi(false);
-                scatters1.interactive(false);
-                scatters2.interactive(false);
+                scatters1.interactive(true);
+                scatters2.interactive(true);
+                scatters1.useVoronoi(true);
+                scatters2.useVoronoi(true);
             }
         }},
 
@@ -10585,7 +11714,12 @@ nv.models.multiChart = function() {
             [bounds1, bounds2, lines1, lines2, stack1, stack2, scatters1, scatters2, xAxis, yAxis1, yAxis2].forEach(function(model){
               model.duration(duration);
             });
-        }}
+        }},
+
+        stackOrdered: {get: function(){return bars1.stackOrdered();}, set: function(_){
+            bars1.stackOrdered(_);
+            bars2.stackOrdered(_);
+        }},
     });
 
     nv.utils.initOptions(chart);
@@ -13377,6 +14511,7 @@ nv.models.scatter = function() {
             });
 
             // add label a label to scatter chart
+
             if(showLabels)
             {
                 var titles =  groups.selectAll('.nv-label')
@@ -13390,36 +14525,73 @@ nv.models.scatter = function() {
                                 })
                         });
 
-                titles.enter().append('text')
+                var titlesEnter = titles.enter().append('text')
                     .style('fill', function (d,i) {
                         return d.color })
                     .style('stroke-opacity', 0)
                     .style('fill-opacity', 1)
+                    .attr('text-anchor', 'middle')
                     .attr('transform', function(d) {
-                        var dx = nv.utils.NaNtoZero(x0(getX(d[0],d[1]))) + Math.sqrt(z(getSize(d[0],d[1]))/Math.PI) + 2;
-                        return 'translate(' + dx + ',' + nv.utils.NaNtoZero(y0(getY(d[0],d[1]))) + ')';
-                    })
-                    .text(function(d,i){
-                        return d[0].label;});
+                        var dx = nv.utils.NaNtoZero(x0(getX(d[0],d[1])));
+                        return 'translate(' + dx + ',' + (nv.utils.NaNtoZero(y0(getY(d[0],d[1]))) + 3) + ')';
+                    });
+                    // .text(function(d,i){
+                    //     return d[0].label;});
+
+                titlesEnter.each(function(d){
+                    var text = d3.select(this);
+                    var lines = d[0].label.split("\n")
+
+                    for (var i=0,il=lines.length;i<il;i++){
+                      var line = lines[i];
+                      text.append('tspan').text(line).attr("x", 0).attr("dy", (i * 1.2) + "em");
+                    }
+
+                });
 
                 titles.exit().remove();
                 groups.exit().selectAll('path.nv-label')
                     .watchTransition(renderWatch, 'scatter exit')
                     .attr('transform', function(d) {
-                        var dx = nv.utils.NaNtoZero(x(getX(d[0],d[1])))+ Math.sqrt(z(getSize(d[0],d[1]))/Math.PI)+2;
-                        return 'translate(' + dx + ',' + nv.utils.NaNtoZero(y(getY(d[0],d[1]))) + ')';
+                        var dx = nv.utils.NaNtoZero(x(getX(d[0],d[1])));
+                        return 'translate(' + dx + ',' + (nv.utils.NaNtoZero(y(getY(d[0],d[1]))) + 3) + ')';
                     })
                     .remove();
-               titles.each(function(d) {
-                  d3.select(this)
-                    .classed('nv-label', true)
-                    .classed('nv-label-' + d[1], false)
-                    .classed('hover',false);
+
+                titles.each(function(d) {
+                    var text = d3.select(this);
+                    text.selectAll('tspan').remove();
+
+                    var lines = d[0].label.split("\n")
+
+                    for (var i=0,il=lines.length;i<il;i++){
+                      var line = lines[i];
+                      text.append('tspan').text(line).attr("x", 0).attr("dy", (i * 1.2) + "em");
+                    }
+
+                    d3.select(this)
+                      .classed('nv-label', true)
+                      .classed('nv-label-' + d[1], false)
+                      .classed('hover',false);
+
                 });
+
                 titles.watchTransition(renderWatch, 'scatter labels')
                     .attr('transform', function(d) {
-                        var dx = nv.utils.NaNtoZero(x(getX(d[0],d[1])))+ Math.sqrt(z(getSize(d[0],d[1]))/Math.PI)+2;
-                        return 'translate(' + dx + ',' + nv.utils.NaNtoZero(y(getY(d[0],d[1]))) + ')'
+                        var xValue = getX(d[0],d[1]);
+                        var yValue = getY(d[0],d[1]);
+
+                        var dx = nv.utils.NaNtoZero(x(xValue));
+
+                        var lines = d[0].label.split("\n")
+                        var dy = nv.utils.NaNtoZero(y(yValue)) + (lines.length > 1 ? -3 : 3);
+
+                        if(xValue >= x.domain()[0] && xValue <= x.domain()[1] && yValue >= y.domain()[0] && yValue <= y.domain()[1] ){
+                          var width = this.getBoundingClientRect().width;
+                          var dx = Math.max(Math.min(dx, availableWidth - width / 2 - 2), width / 2 + 2);
+                        }
+
+                        return 'translate(' + dx + ',' + dy + ')'
                     });
             }
 
@@ -13556,6 +14728,7 @@ nv.models.scatterChart = function() {
         , distX        = nv.models.distribution()
         , distY        = nv.models.distribution()
         , tooltip      = nv.models.tooltip()
+        , interactiveLayer = nv.interactiveGuideline()
         ;
 
     var margin       = {top: 30, right: 20, bottom: 50, left: 75}
@@ -13692,6 +14865,7 @@ nv.models.scatterChart = function() {
             gEnter.append('g').attr('class', 'nv-regressionLinesWrap');
             gEnter.append('g').attr('class', 'nv-distWrap');
             gEnter.append('g').attr('class', 'nv-legendWrap');
+            gEnter.append('g').attr('class', 'nv-interactive');
 
             if (rightAlignYAxis) {
                 g.select(".nv-y.nv-axis")
@@ -13829,6 +15003,15 @@ nv.models.scatterChart = function() {
                     .call(distY);
             }
 
+            interactiveLayer
+                .width(availableWidth)
+                .height(availableHeight)
+                .margin({left:margin.left, top:margin.top})
+                .svgContainer(container)
+                .xScale(x)
+                .yScale(y);
+            wrap.select(".nv-interactive").call(interactiveLayer);
+
             //============================================================
             // Event Handling/Dispatching (in chart's scope)
             //------------------------------------------------------------
@@ -13891,6 +15074,7 @@ nv.models.scatterChart = function() {
     chart.distX = distX;
     chart.distY = distY;
     chart.tooltip = tooltip;
+    chart.interactiveLayer = interactiveLayer;
 
     chart.options = nv.utils.optionsFunc.bind(chart);
     chart._options = Object.create({}, {

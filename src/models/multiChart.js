@@ -438,7 +438,7 @@ nv.models.multiChart = function() {
             g.select('.nv-x.nv-axis')
                 .attr('transform',
                        'translate(' + rbcOffset + ', ' + (availableHeight + 3 / xAxisScale) + ') ' +
-                       'scale(' + xAxisScale + ', ' + xAxisScale + ')'
+                       'scale(' + xAxisScale + ', 1)'
                 )
 
             d3.transition(g.select('.nv-x.nv-axis'))
