@@ -82,17 +82,16 @@ nv.deprecated = function(name, info) {
 // The nv.render function is used to queue up chart rendering
 // in non-blocking async functions.
 // When all queued charts are done rendering, nv.dispatch.render_end is invoked.
-nv.render = function render(step) {
-    // number of graphs to generate in each timeout loop
-    step = step || 1;
-
+nv.render = function render() {
     nv.render.active = true;
     nv.dispatch.render_start();
 
     var renderLoop = function() {
         var chart, graph;
 
-        for (var i = 0; i < step && (graph = nv.render.queue[i]); i++) {
+        var steps = Math.min(nv.render.queue.length, 50);
+
+        for (var i = 0; i < steps && (graph = nv.render.queue[i]); i++) {
             chart = graph.generate();
             if (typeof graph.callback == typeof(Function)) graph.callback(chart);
         }
