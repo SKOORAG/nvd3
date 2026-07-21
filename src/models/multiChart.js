@@ -594,40 +594,44 @@ nv.models.multiChart = function() {
                         return !series.disabled;
                     });
 
-                    var nearestX = 0;
+                    var extent = x.domain();
+                    var hoverXValue;
+                    if (rbcOffset > 0) {
+                        ordinalWidth = availableWidth - rbcOffset * 2;
+                        ordinalX = e.mouseX - rbcOffset;
+                        hoverXValue = extent[0] + ordinalX / ordinalWidth * (extent[1] - extent[0]);
+                    } else {
+                        hoverXValue = e.pointXValue;
+                    }
 
-                    filteredData.forEach(function(series, i){
-                        var extent = x.domain();
-                        var currentValues = series.values.filter(function(d,i) {
-                            return chart.x()(d,i) >= extent[0] && chart.x()(d,i) <= extent[1];
-                        });
+                    function findNearestNonNullPointIndex(values, targetX) {
+                        var bestIndex = null;
+                        var bestDiff = Infinity;
 
-                        if(rbcOffset > 0) {
-                            ordinalWidth = availableWidth - rbcOffset * 2
-                            ordinalX = e.mouseX - rbcOffset;
-                            value = extent[0] + ordinalX / ordinalWidth * (extent[1] - extent[0]);
-                        } else {
-                            value = e.pointXValue;
+                        for (var idx = 0; idx < values.length; idx++) {
+                            var candidate = values[idx];
+                            var candidateY = chart.y()(candidate, idx);
+
+                            if (candidateY === null || candidateY === undefined) {
+                                continue;
+                            }
+
+                            var diff = Math.abs(targetX - candidate.x);
+                            if (diff < bestDiff) {
+                                bestDiff = diff;
+                                bestIndex = idx;
+                            }
                         }
 
-                        var pi = nv.interactiveBisect(currentValues, value, chart.x());
-                        var point = currentValues[pi];
-                        var diff = Math.abs(value - point.x);
-
-                        if (diff < Math.abs(value - nearestX)){
-                          nearestX = point.x;
-                        }
-                    });
+                        return bestIndex;
+                    }
 
                     filteredData.forEach(function(series,i) {
-                        var extent = x.domain();
                         var currentValues = series.values.filter(function(d,i) {
                             return chart.x()(d,i) >= extent[0] && chart.x()(d,i) <= extent[1];
                         });
 
-                        var currentXValues = currentValues.map(function(v){ return v.x;});
-
-                        pointIndex = nv.nearestValueIndex(currentXValues, nearestX, 0);
+                        pointIndex = findNearestNonNullPointIndex(currentValues, hoverXValue);
 
                         if(nv.utils.isNumber(pointIndex)) {
                             var point = currentValues[pointIndex];
@@ -641,10 +645,12 @@ nv.models.multiChart = function() {
 
                             if (pointXLocation === undefined){
                                 if(rbcOffset > 0) {
-                                    ordinalX = point.x / extent[1] * ordinalWidth;
+                                    var extentDiff = extent[1] - extent[0];
+                                    ordinalX = extentDiff !== 0 ? (point.x - extent[0]) / extentDiff * ordinalWidth : 0;
                                     pointXLocation = ordinalX + rbcOffset;
                                 } else {
-                                    pointXLocation = x(chart.x()(point,pointIndex));
+                                    // For line/scatter-only scenarios, keep the guideline visually under the cursor.
+                                    pointXLocation = e.mouseX;
                                 }
                             }
 
@@ -669,7 +675,7 @@ nv.models.multiChart = function() {
                         })
                         .valueFormatter(interactiveLayer.tooltip.valueFormatter() || defaultValueFormatter)
                         .data({
-                            value: chart.x()( singlePoint,pointIndex ),
+                            value: hoverXValue,
                             index: pointIndex,
                             series: allData,
                             key: hoverKey
