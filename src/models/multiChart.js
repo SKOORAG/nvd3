@@ -588,7 +588,7 @@ nv.models.multiChart = function() {
             if(useInteractiveGuideline){
                 interactiveLayer.dispatch.on('elementMousemove', function(e) {
                     clearHighlights();
-                    var singlePoint, pointIndex, pointXLocation, ordinalX, ordinalWidth, value, allData = [];
+                    var singlePoint, pointIndex, pointXLocation, snappedXValue, ordinalX, ordinalWidth, value, allData = [];
                     var filteredData = data.filter(function(series, i) {
                         series.seriesIndex = i;
                         return !series.disabled;
@@ -642,6 +642,7 @@ nv.models.multiChart = function() {
                             }
                             if (point === undefined) return;
                             if (singlePoint === undefined) singlePoint = point;
+                            if (snappedXValue === undefined) snappedXValue = chart.x()(point,pointIndex);
 
                             if (pointXLocation === undefined){
                                 if(rbcOffset > 0) {
@@ -649,8 +650,7 @@ nv.models.multiChart = function() {
                                     ordinalX = extentDiff !== 0 ? (point.x - extent[0]) / extentDiff * ordinalWidth : 0;
                                     pointXLocation = ordinalX + rbcOffset;
                                 } else {
-                                    // For line/scatter-only scenarios, keep the guideline visually under the cursor.
-                                    pointXLocation = e.mouseX;
+                                    pointXLocation = x(chart.x()(point,pointIndex));
                                 }
                             }
 
@@ -675,7 +675,7 @@ nv.models.multiChart = function() {
                         })
                         .valueFormatter(interactiveLayer.tooltip.valueFormatter() || defaultValueFormatter)
                         .data({
-                            value: hoverXValue,
+                            value: snappedXValue,
                             index: pointIndex,
                             series: allData,
                             key: hoverKey
