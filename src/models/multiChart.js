@@ -588,7 +588,7 @@ nv.models.multiChart = function() {
             if(useInteractiveGuideline){
                 interactiveLayer.dispatch.on('elementMousemove', function(e) {
                     clearHighlights();
-                    var singlePoint, pointIndex, pointXLocation, snappedXValue, ordinalX, ordinalWidth, value, allData = [];
+                    var singlePoint, pointIndex, tooltipIndex, pointXLocation, ordinalX, ordinalWidth, value, allData = [];
                     var filteredData = data.filter(function(series, i) {
                         series.seriesIndex = i;
                         return !series.disabled;
@@ -602,6 +602,30 @@ nv.models.multiChart = function() {
                         hoverXValue = extent[0] + ordinalX / ordinalWidth * (extent[1] - extent[0]);
                     } else {
                         hoverXValue = e.pointXValue;
+                    }
+
+                    var snappedXValue;
+
+                    function findNearestXValue(values, targetX) {
+                        var bestX = undefined;
+                        var bestDiff = Infinity;
+
+                        for (var idx = 0; idx < values.length; idx++) {
+                            var candidate = values[idx];
+                            var candidateY = chart.y()(candidate, idx);
+
+                            if (candidateY === null || candidateY === undefined) {
+                                continue;
+                            }
+
+                            var diff = Math.abs(targetX - candidate.x);
+                            if (diff < bestDiff) {
+                                bestDiff = diff;
+                                bestX = candidate.x;
+                            }
+                        }
+
+                        return bestX;
                     }
 
                     function findNearestNonNullPointIndex(values, targetX) {
@@ -626,12 +650,63 @@ nv.models.multiChart = function() {
                         return bestIndex;
                     }
 
+                    function findExactNonNullPointIndex(values, targetX) {
+                        for (var idx = 0; idx < values.length; idx++) {
+                            var candidate = values[idx];
+                            var candidateY = chart.y()(candidate, idx);
+
+                            if (candidateY === null || candidateY === undefined) {
+                                continue;
+                            }
+
+                            if (candidate.x === targetX) {
+                                return idx;
+                            }
+                        }
+
+                        return null;
+                    }
+
+                    if (rbcOffset <= 0 && chart.skoorCategoricalXAxis === true) {
+                        var minIndex = Math.ceil(extent[0]);
+                        var maxIndex = Math.floor(extent[1]);
+                        var bestPixelDiff = Infinity;
+
+                        for (var categoryIndex = minIndex; categoryIndex <= maxIndex; categoryIndex++) {
+                            var categoryPixelDiff = Math.abs(x(categoryIndex) - e.mouseX);
+                            if (categoryPixelDiff < bestPixelDiff) {
+                                bestPixelDiff = categoryPixelDiff;
+                                snappedXValue = categoryIndex;
+                            }
+                        }
+                    }
+
+                    if (snappedXValue === undefined) {
+                        filteredData.forEach(function(series,i) {
+                            var currentValues = series.values.filter(function(d,i) {
+                                return chart.x()(d,i) >= extent[0] && chart.x()(d,i) <= extent[1];
+                            });
+
+                            var candidateX = findNearestXValue(currentValues, hoverXValue);
+                            if (candidateX !== undefined) {
+                                var diff = Math.abs(hoverXValue - candidateX);
+                                if (snappedXValue === undefined || diff < Math.abs(hoverXValue - snappedXValue)) {
+                                    snappedXValue = candidateX;
+                                }
+                            }
+                        });
+                    }
+
                     filteredData.forEach(function(series,i) {
                         var currentValues = series.values.filter(function(d,i) {
                             return chart.x()(d,i) >= extent[0] && chart.x()(d,i) <= extent[1];
                         });
 
-                        pointIndex = findNearestNonNullPointIndex(currentValues, hoverXValue);
+                        if (chart.skoorCategoricalXAxis === true) {
+                            pointIndex = findExactNonNullPointIndex(currentValues, snappedXValue);
+                        } else {
+                            pointIndex = findNearestNonNullPointIndex(currentValues, snappedXValue);
+                        }
 
                         if(nv.utils.isNumber(pointIndex)) {
                             var point = currentValues[pointIndex];
@@ -641,16 +716,18 @@ nv.models.multiChart = function() {
                                 highlightPoint(series, pointIndex, true);
                             }
                             if (point === undefined) return;
-                            if (singlePoint === undefined) singlePoint = point;
-                            if (snappedXValue === undefined) snappedXValue = chart.x()(point,pointIndex);
+                            if (singlePoint === undefined) {
+                                singlePoint = point;
+                                tooltipIndex = chart.skoorCategoricalXAxis === true ? snappedXValue : pointIndex;
+                            }
 
                             if (pointXLocation === undefined){
                                 if(rbcOffset > 0) {
                                     var extentDiff = extent[1] - extent[0];
-                                    ordinalX = extentDiff !== 0 ? (point.x - extent[0]) / extentDiff * ordinalWidth : 0;
+                                    ordinalX = extentDiff !== 0 ? (snappedXValue - extent[0]) / extentDiff * ordinalWidth : 0;
                                     pointXLocation = ordinalX + rbcOffset;
                                 } else {
-                                    pointXLocation = x(chart.x()(point,pointIndex));
+                                    pointXLocation = x(snappedXValue);
                                 }
                             }
 
@@ -676,7 +753,7 @@ nv.models.multiChart = function() {
                         .valueFormatter(interactiveLayer.tooltip.valueFormatter() || defaultValueFormatter)
                         .data({
                             value: snappedXValue,
-                            index: pointIndex,
+                            index: tooltipIndex,
                             series: allData,
                             key: hoverKey
                         })();
