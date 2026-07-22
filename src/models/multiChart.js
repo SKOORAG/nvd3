@@ -628,7 +628,7 @@ nv.models.multiChart = function() {
                         return bestX;
                     }
 
-                    function findNearestNonNullPointIndex(values, targetX) {
+                    function findExactNonNullPointIndex(values, targetX, epsilon) {
                         var bestIndex = null;
                         var bestDiff = Infinity;
 
@@ -640,31 +640,19 @@ nv.models.multiChart = function() {
                                 continue;
                             }
 
-                            var diff = Math.abs(targetX - candidate.x);
-                            if (diff < bestDiff) {
+                            var diff = Math.abs(candidate.x - targetX);
+
+                            if (diff === 0) {
+                                return idx;
+                            }
+
+                            if (epsilon > 0 && diff <= epsilon && diff < bestDiff) {
                                 bestDiff = diff;
                                 bestIndex = idx;
                             }
                         }
 
                         return bestIndex;
-                    }
-
-                    function findExactNonNullPointIndex(values, targetX) {
-                        for (var idx = 0; idx < values.length; idx++) {
-                            var candidate = values[idx];
-                            var candidateY = chart.y()(candidate, idx);
-
-                            if (candidateY === null || candidateY === undefined) {
-                                continue;
-                            }
-
-                            if (candidate.x === targetX) {
-                                return idx;
-                            }
-                        }
-
-                        return null;
                     }
 
                     if (rbcOffset <= 0 && chart.skoorCategoricalXAxis === true) {
@@ -702,11 +690,12 @@ nv.models.multiChart = function() {
                             return chart.x()(d,i) >= extent[0] && chart.x()(d,i) <= extent[1];
                         });
 
-                        if (chart.skoorCategoricalXAxis === true) {
-                            pointIndex = findExactNonNullPointIndex(currentValues, snappedXValue);
-                        } else {
-                            pointIndex = findNearestNonNullPointIndex(currentValues, snappedXValue);
-                        }
+                        var linearEpsilon = Math.max(1e-9, Math.abs(snappedXValue || 0) * 1e-9);
+                        pointIndex = findExactNonNullPointIndex(
+                            currentValues,
+                            snappedXValue,
+                            chart.skoorCategoricalXAxis === true ? 0 : linearEpsilon
+                        );
 
                         if(nv.utils.isNumber(pointIndex)) {
                             var point = currentValues[pointIndex];
